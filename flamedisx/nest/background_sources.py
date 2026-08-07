@@ -134,7 +134,7 @@ class Kr85Source(fd_nest.nestERSource):
         if ('detector' not in kwargs):
             kwargs['detector'] = 'default'
 
-        df = pd.read_pickle(os.path.join(os.path.dirname(__file__), 'background_spectra/85Kr_spectrum.pkl'))
+        df = pd.read_pickle(os.path.join(os.path.dirname(__file__), 'background_spectra/85Kr_spectrum_0.1ppt.pkl'))
 
         energies = df['energy_keV'].values
         rates_vs_energy = df['spectrum_value_norm'].values
