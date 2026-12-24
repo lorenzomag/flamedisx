@@ -18,14 +18,16 @@ export, __all__ = fd.exporter()
 # Flamedisx sources
 ##
 
-class XLZDSource:
+class XLZDSource(fd.nest.S2WidthMixin):
     def __init__(self, *args,
                  drift_field_V_cm=80., gas_field_kV_cm=7.5, elife_ns=10000e3, g1=0.31,
                  temperature_K=174.1, pressure_bar=1.79, num_pmts=902, double_pe_fraction=0.2,
                  g1_gas=0.1, s2Fano=2., spe_res=0.38, spe_thr=0.375, spe_eff=1.,
                  cS1_min=0., cS1_max=100., log10_cS2_min=2.5, log10_cS2_max=4.,
-                 s2_thr=198., coin_level=4,
-                 ignore_maps_acc=False, **kwargs):
+                 s2_thr=198., coin_level=None,
+                 ignore_maps_acc=False, s2_only=False, n_electrons_min=5, diffusion_long_model=None,
+                 diffusion_long_cm2_s=None, gas_drift_velocity_mm_us=None,
+                 s2_width_definition=None, **kwargs):
         super().__init__(*args, **kwargs)
 
         if ignore_maps_acc:
@@ -40,6 +42,17 @@ class XLZDSource:
         config = configparser.ConfigParser(inline_comment_prefixes=';')
         config.read(os.path.join(os.path.dirname(__file__), '../nest/config/',
                                  kwargs['detector'] + '.ini'))
+
+        def _cfg(getter, key, fallback):
+            """Read a key from the [NEST] section, falling back if absent."""
+            try:
+                return getter('NEST', key)
+            except Exception:
+                return fallback
+
+        if coin_level is None:
+            coin_level = _cfg(config.getint, 'coin_level_config', 4)
+        self.coin_level = coin_level
 
         self.radius = config.getfloat(kwargs['configuration'], 'radius_config')
         self.z_topDrift = config.getfloat(kwargs['configuration'], 'z_topDrift_config')
@@ -80,16 +93,34 @@ class XLZDSource:
         self.log10_cS2_min = log10_cS2_min
         self.log10_cS2_max = log10_cS2_max
         self.s2_thr = s2_thr
-        self.coin_table = fd_nest.get_coin_table(coin_level, self.num_pmts,
-                                                 self.spe_res, self.spe_thr, self.spe_eff,
-                                                 self.double_pe_fraction)
+        self.s2_only = s2_only
+        self.n_electrons_min = n_electrons_min
+        # returns all-ones, so photon_acceptance becomes a no-op
+        self.coin_table = fd_nest.get_coin_table(
+            0 if s2_only else coin_level, self.num_pmts,
+            self.spe_res, self.spe_thr, self.spe_eff, self.double_pe_fraction)
+        d_l_cfg = config.get('NEST', 'diffusion_long_cm2_s_config')
+
+        self.setup_s2_width(
+            diffusion_long_model=(diffusion_long_model
+                                or config.get('NEST', 'diffusion_long_model_config')),
+            diffusion_long_cm2_s=(diffusion_long_cm2_s if diffusion_long_cm2_s is not None
+                                else (None if d_l_cfg.strip() == 'auto' else float(d_l_cfg))),
+            gas_drift_velocity_mm_us=(gas_drift_velocity_mm_us
+                                    or config.getfloat('NEST', 'gas_drift_velocity_mm_us_config')),
+            s2_width_extra_ns=config.getfloat('NEST', 's2_width_extra_ns_config'),
+            include_electron_trapping=config.getboolean('NEST', 'include_electron_trapping_config'),
+            include_gas_gap=config.getboolean('NEST', 'include_gas_gap_config'),
+            s2_width_definition=(s2_width_definition
+                                or config.get('NEST', 's2_width_definition_config')))
+        
 
     def s1_acceptance(self, s1, cs1):
-
+        if self.s2_only:
+            return tf.ones_like(s1, dtype=fd.float_type())
         acceptance = tf.where((s1 >= self.spe_thr) & (cs1 >= self.cS1_min) & (cs1 <= self.cS1_max),
                               tf.ones_like(s1, dtype=fd.float_type()),  # if condition non-zero
                               tf.zeros_like(s1, dtype=fd.float_type()))  # if false
-
         return acceptance
 
     def s2_acceptance(self, s2, cs2):
@@ -151,6 +182,14 @@ class XLZDSource:
 
         if 'cs1' in d.columns and 'cs2' in d.columns and 'ces_er_equivalent' not in d.columns:
              d['ces_er_equivalent'] = (d['cs1'] / (self.g1 * LCE_average) + d['cs2'] / self.g2) * self.Wq_keV / (1. + self.double_pe_fraction)
+
+    def electron_acceptance(self, electrons_detected):
+        # DetectElectrons.electron_acceptance is currently the constant 1.
+        if not self.s2_only:
+            return tf.ones_like(electrons_detected, dtype=fd.float_type())
+        return tf.where(electrons_detected >= self.n_electrons_min,
+                        tf.ones_like(electrons_detected, dtype=fd.float_type()),
+                        tf.zeros_like(electrons_detected, dtype=fd.float_type()))
 
 
 @export

@@ -35,7 +35,7 @@ class nestSource(fd.BlockModelSource):
 
         config = configparser.ConfigParser(inline_comment_prefixes=';')
         config.read(os.path.join(os.path.dirname(__file__), 'config/', detector + '.ini'))
-
+        self.config = config 
         # common (known) parameters
         self.temperature = config.getfloat('NEST', 'temperature_config')
         self.pressure = config.getfloat('NEST', 'pressure_config')
