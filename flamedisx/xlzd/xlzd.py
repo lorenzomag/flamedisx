@@ -27,7 +27,9 @@ class XLZDSource(fd.nest.S2WidthMixin):
                  s2_thr=198., coin_level=None,
                  ignore_maps_acc=False, s2_only=False, n_electrons_min=5, diffusion_long_model=None,
                  diffusion_long_cm2_s=None, gas_drift_velocity_mm_us=None,
-                 s2_width_definition=None, **kwargs):
+                 s2_width_definition=None, simulate_pulse_shape_flag=None,
+                 pulse_shape_photons_per_electron=None,
+                 pulse_shape_electronics_ns=None, **kwargs):
         super().__init__(*args, **kwargs)
 
         if ignore_maps_acc:
@@ -53,6 +55,16 @@ class XLZDSource(fd.nest.S2WidthMixin):
         if coin_level is None:
             coin_level = _cfg(config.getint, 'coin_level_config', 4)
         self.coin_level = coin_level
+
+        if simulate_pulse_shape_flag is None:
+            simulate_pulse_shape_flag = _cfg(
+                config.get, 'simulate_pulse_shape_config', 'never')
+        if pulse_shape_photons_per_electron is None:
+            pulse_shape_photons_per_electron = _cfg(
+                config.getint, 'pulse_shape_photons_per_electron_config', 20)
+        if pulse_shape_electronics_ns is None:
+            pulse_shape_electronics_ns = _cfg(
+                config.getfloat, 'pulse_shape_electronics_ns_config', 0.)
 
         self.radius = config.getfloat(kwargs['configuration'], 'radius_config')
         self.z_topDrift = config.getfloat(kwargs['configuration'], 'z_topDrift_config')
@@ -112,7 +124,10 @@ class XLZDSource(fd.nest.S2WidthMixin):
             include_electron_trapping=config.getboolean('NEST', 'include_electron_trapping_config'),
             include_gas_gap=config.getboolean('NEST', 'include_gas_gap_config'),
             s2_width_definition=(s2_width_definition
-                                or config.get('NEST', 's2_width_definition_config')))
+                                or config.get('NEST', 's2_width_definition_config')),
+            simulate_pulse_shape_flag=simulate_pulse_shape_flag,
+            pulse_shape_photons_per_electron=pulse_shape_photons_per_electron,
+            pulse_shape_electronics_ns=pulse_shape_electronics_ns)
         
 
     def s1_acceptance(self, s1, cs1):
